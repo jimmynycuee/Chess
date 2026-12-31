@@ -1,4 +1,5 @@
 import { loadSettings } from './settings.js';
+import { gameKey, pruneGames, setWithRoom } from './storage.js';
 
 const OFFSCREEN_URL = 'src/offscreen.html';
 let creating = null;
@@ -44,7 +45,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg?.type === 'live') {
     ensureOffscreen()
-      .then(() => chrome.runtime.sendMessage({ ...msg, target: 'offscreen' }))
+      .then(() => chrome.runtime.sendMessage({ ...msg, client: sender.tab?.id, target: 'offscreen' }))
       .then(sendResponse)
       .catch((e) => sendResponse({ error: String(e) }));
     return true;
@@ -72,14 +73,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg?.type === 'open-report') {
-    const key = `game:${Date.now()}`;
-    chrome.storage.local
-      .set({ [key]: msg.game })
-      .then(() => chrome.tabs.create({ url: chrome.runtime.getURL(`src/report.html?id=${encodeURIComponent(key)}`) }))
-      .then(() => sendResponse({ ok: true }));
+    openReport(msg.game)
+      .then(() => sendResponse({ ok: true }))
+      .catch((e) => sendResponse({ error: String(e) }));
     return true;
   }
 });
+
+async function openReport(game) {
+  const key = gameKey(game);
+  const old = (await chrome.storage.local.get(key))[key];
+  const next = { ...game, openedAt: Date.now() };
+  if (old) {
+    // 之前開過：沿用分析結果與「我是哪一方」
+    next.me = old.me;
+    next.analysis = old.analysis;
+    if (old.url === game.url) next.date = old.date;
+    if (game.result === '*') next.result = old.result;
+  }
+  await pruneGames(key);
+  await setWithRoom({ [key]: next });
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`src/report.html?id=${encodeURIComponent(key)}`) });
+}
 
 // 預先分析的結果：只存最近 10 盤，避免佔太多空間。一次只寫一筆，避免互相覆蓋。
 let saving = Promise.resolve();
@@ -89,7 +104,7 @@ function savePrep(key, data) {
       const { preKeys = [] } = await chrome.storage.local.get('preKeys');
       const keys = [key, ...preKeys.filter((k) => k !== key)];
       const drop = keys.slice(10);
-      await chrome.storage.local.set({ [key]: data, preKeys: keys.slice(0, 10) });
+      await setWithRoom({ [key]: data, preKeys: keys.slice(0, 10) });
       if (drop.length) await chrome.storage.local.remove(drop);
     })
     .catch(() => {});

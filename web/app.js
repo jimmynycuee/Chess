@@ -9,6 +9,7 @@ const store = chrome.storage.local;
 const params = new URLSearchParams(location.search);
 let user = (await store.get('webUser')).webUser || '';
 let lastOpened = (await store.get('webLastOpened')).webLastOpened || '';
+let lastNewest = (await store.get('webLastNewest')).webLastNewest || ''; // 上次看到的最新一盤，只有更新的才自動打開
 
 $('#shortcut-url').textContent = `${new URL('./', location.href).href}?url=`;
 
@@ -185,6 +186,10 @@ async function load({ autoOpen = true } = {}) {
     return;
   }
   renderGames(games);
+  const newest = games[0].url;
+  const isNew = newest !== lastNewest && newest !== lastOpened;
+  lastNewest = newest;
+  await store.set({ webLastNewest: newest });
 
   // 從 chess.com App 分享過來的那一盤
   const shared = gameId(params.get('url'));
@@ -197,7 +202,7 @@ async function load({ autoOpen = true } = {}) {
   }
 
   // 有新下完的對局就自動打開
-  if (autoOpen && games[0].url !== lastOpened) {
+  if (autoOpen && isNew) {
     setStatus(`正在打開最新一盤：vs ${games[0].white.username.toLowerCase() === user.toLowerCase() ? games[0].black.username : games[0].white.username}…`);
     return openGame(games[0]);
   }

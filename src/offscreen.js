@@ -5,12 +5,21 @@ import { explainMistake, explainBest } from './explain.js';
 
 const engine = new Engine();
 const cache = new Map();
-let seq = 0;
+const seqs = new Map(); // 每個分頁各自的最新請求編號，分頁之間不互相取消
+let searchingFor = null; // 引擎目前在替哪個分頁搜尋
 
-async function analyseCached(fen, depth, isStale) {
+async function analyseCached(fen, depth, isStale, client) {
   const key = `${fen}|${depth}`;
   if (cache.has(key)) return cache.get(key);
-  const res = await engine.analyse(fen, { depth, isStale });
+  const res = await engine.analyse(fen, {
+    depth,
+    // 輪到這個搜尋時才會呼叫，順便記下引擎正在替誰工作
+    isStale: () => {
+      if (isStale()) return true;
+      searchingFor = client;
+      return false;
+    },
+  });
   if (!res) return null;
   // 被 stop 中斷的搜尋深度不足，不放進快取。
   const complete = res.depth >= depth || res.score.mate !== undefined || !res.bestmove;
@@ -20,14 +29,15 @@ async function analyseCached(fen, depth, isStale) {
   return res;
 }
 
-async function live({ sans, depth }) {
-  const token = ++seq;
-  const isStale = () => token !== seq;
-  engine.stop();
+async function live({ sans, depth, client }) {
+  const token = (seqs.get(client) || 0) + 1;
+  seqs.set(client, token);
+  const isStale = () => token !== seqs.get(client);
+  if (searchingFor === client) engine.stop(); // 只中止同一個分頁的舊搜尋
 
   const { fens, moves } = replay(sans);
   const fen = fens[fens.length - 1];
-  const cur = await analyseCached(fen, depth, isStale);
+  const cur = await analyseCached(fen, depth, isStale, client);
   if (!cur || isStale()) return { stale: true };
 
   const result = {
@@ -50,7 +60,7 @@ async function live({ sans, depth }) {
 
   if (moves.length) {
     const prevFen = fens[fens.length - 2];
-    const before = await analyseCached(prevFen, depth, isStale);
+    const before = await analyseCached(prevFen, depth, isStale, client);
     if (!before || isStale()) return { stale: true };
     const ev = evaluateMove({ before, after: cur, move: moves[moves.length - 1], ply: moves.length });
     ev.bestSan = before.bestmove ? uciLineToSan(prevFen, [before.bestmove])[0] : null;

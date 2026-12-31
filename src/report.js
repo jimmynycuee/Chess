@@ -1,6 +1,7 @@
 import { Chess } from '../vendor/chess.js';
 import { Engine, analyseAll, poolSize } from './engine.js';
 import { loadSettings, preKey } from './settings.js';
+import { setWithRoom } from './storage.js';
 import {
   replay,
   evaluateMove,
@@ -164,6 +165,13 @@ function playMoveSound(san) {
   });
 }
 
+// 找出 uci 對應的合法著法；升變時要連升變成什麼子一起比對（沒寫就是皇后）。
+function findLegal(chess, uci) {
+  return chess
+    .moves({ verbose: true })
+    .find((m) => m.from + m.to === uci.slice(0, 4) && (!m.promotion || m.promotion === (uci[4] || 'q')));
+}
+
 // 一步棋要滑動哪些子（王車易位時城堡也一起動）。
 function slidesFor(uci, reverse = false) {
   const from = uci.slice(0, 2);
@@ -269,7 +277,8 @@ async function analyseGame() {
     pool.slice(1).forEach((e) => e.worker.terminate());
   }
   game.analysis = { v: ANALYSIS_VERSION, depth: settings.reportDepth, evals: out };
-  await chrome.storage.local.set({ [id]: game });
+  // 存不下也沒關係：這次照樣顯示，下次打開再重新分析
+  await setWithRoom({ [id]: game }).catch(() => {});
   return out;
 }
 
@@ -569,7 +578,7 @@ function startDemo(id) {
   const dfens = [src.fen];
   const dmoves = [];
   for (const uci of src.combo) {
-    const m = chess.moves({ verbose: true }).find((x) => x.from + x.to === uci.slice(0, 4));
+    const m = findLegal(chess, uci);
     if (!m) break;
     chess.move(m);
     dfens.push(chess.fen());
@@ -910,7 +919,7 @@ async function opponentMove(ex) {
     source = `電腦・${lv.label}`;
   }
   if (!uci) return;
-  const m = chess.moves({ verbose: true }).find((x) => x.from + x.to === uci.slice(0, 4));
+  const m = findLegal(chess, uci);
   if (!m) return;
   const step = pushStep(ex, m, uci, 'opp', source);
   await analyseStep(ex, step, ex.steps.length - 1);
@@ -1210,7 +1219,7 @@ function boardFen() {
 function tryMove(from, to) {
   const fen = boardFen();
   if (!fen || !from) return false;
-  const legal = new Chess(fen).moves({ square: from, verbose: true }).find((m) => m.to === to);
+  const legal = findLegal(new Chess(fen), from + to);
   if (!legal) return false;
   const uci = from + to + (legal.promotion ? 'q' : '');
   picked = null;
@@ -1681,6 +1690,7 @@ $('#opp').addEventListener('click', (e) => {
 // ---------- 匯出 ----------
 
 function buildPgn() {
+  const result = game.result === '½-½' ? '1/2-1/2' : game.result; // PGN 標準寫法
   const nag = { inaccuracy: '?!', mistake: '?', blunder: '??' };
   const tags = [
     ['Event', 'Chess Review Buddy 賽後分析'],
@@ -1688,7 +1698,7 @@ function buildPgn() {
     ['Date', game.date.slice(0, 10).replace(/-/g, '.')],
     ['White', game.white],
     ['Black', game.black],
-    ['Result', game.result],
+    ['Result', result],
     ...(opening.eco ? [['ECO', opening.eco], ['Opening', opening.name]] : []),
   ];
   const head = tags.map(([k, v]) => `[${k} "${String(v).replace(/"/g, "'")}"]`).join('\n') + '\n\n';
@@ -1703,7 +1713,7 @@ function buildPgn() {
     }
     parts.push(`${r.san}${nag[r.cls] || ''} {${comment.replace(/[{}]/g, '')}}`);
   });
-  parts.push(game.result);
+  parts.push(result);
   return head + parts.join(' ') + '\n';
 }
 
@@ -1750,7 +1760,7 @@ $('#me-toggle').addEventListener('click', async (e) => {
   flipped = me === 'b';
   leaveModes();
   game.me = me;
-  await chrome.storage.local.set({ [id]: game });
+  await setWithRoom({ [id]: game }).catch(() => {});
   renderAll();
 });
 
@@ -1804,7 +1814,7 @@ function togglePlay() {
 
 function nav(dir) {
   stopPlay();
-  cancelDemo(false);
+  cancelDemo(!!explore); // 變化模式裡 ◀ ▶ 可能沒有步可走，要先把棋盤畫回原局面
   pausedAt = null;
   if (practice) {
     const ply = practice.ply;

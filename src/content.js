@@ -70,7 +70,23 @@
       sans.push(san);
       if (n.classList.contains('selected') || n.querySelector('.selected')) selected = sans.length;
     }
-    return { sans, ply: selected > 0 ? selected : sans.length };
+    // 沒有選中任何一步：可能退回了起始局面，也可能只是還沒標示，看棋盤來分辨
+    const ply = selected > 0 ? selected : atStartPosition() ? 0 : sans.length;
+    return { sans, ply };
+  }
+
+  // 棋盤上是不是起始局面。棋子的 class 是「piece wp square-52」（第 5 直行、第 2 橫列）。
+  function atStartPosition() {
+    const els = [...(findBoard()?.querySelectorAll('.piece') || [])];
+    if (els.length !== 32) return false;
+    return els.every((el) => {
+      const code = [...el.classList].find((c) => PIECE_CODES.includes(c));
+      const sq = el.className.match(/\bsquare-([1-8])([1-8])\b/);
+      if (!code || !sq) return false;
+      const file = Number(sq[1]);
+      const type = { 1: 'rnbqkbnr'[file - 1], 2: 'p', 7: 'p', 8: 'rnbqkbnr'[file - 1] }[sq[2]];
+      return code === (Number(sq[2]) <= 2 ? 'w' : 'b') + type;
+    });
   }
 
   // 只算看得見的元素：chess.com 對局結束後常常只是把按鈕藏起來，元素還留在頁面上。
@@ -383,10 +399,12 @@
     harvestPieces();
     if (!settings.enabled) return removePanel();
     const mode = pageMode();
-    const justEnded = mode === 'review' && lastMode === 'blocked';
-    lastMode = mode;
+    // 只有看過這盤「進行中」（有認輸等按鈕）才算剛結束；打開以前的對局不算
+    if (mode === 'blocked' && hasLiveControls()) liveSans = readMoves()?.sans || null;
     if (mode === 'review') {
       const all = readMoves();
+      const justEnded = !!liveSans?.length && !!all && liveSans.every((san, i) => all.sans[i] === san);
+      liveSans = null;
       if (all) prepareReview(all.sans);
       if (justEnded) {
         render(mode);
@@ -436,7 +454,7 @@
 
   // ---------- 賽後預先分析 ----------
 
-  let lastMode = null;
+  let liveSans = null; // 進行中的對局最後讀到的著法（只用來判斷是不是剛結束，不分析）
   let prep = null; // { key, sans, count, total, done }
 
   function renderReportButton() {
@@ -483,7 +501,8 @@
       url: location.href,
       date: new Date().toISOString(),
     };
-    await chrome.runtime.sendMessage({ type: 'open-report', game });
+    const res = await chrome.runtime.sendMessage({ type: 'open-report', game });
+    if (res?.error) setStatus(`無法開啟賽後復盤：${res.error}`, 'crb-warn');
   }
 
   let timer = null;
