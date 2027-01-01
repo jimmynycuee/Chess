@@ -70,7 +70,23 @@
       sans.push(san);
       if (n.classList.contains('selected') || n.querySelector('.selected')) selected = sans.length;
     }
-    return { sans, ply: selected > 0 ? selected : sans.length };
+    // 沒有選中任何一步：可能退回了起始局面，也可能只是還沒標示，看棋盤來分辨
+    const ply = selected > 0 ? selected : atStartPosition() ? 0 : sans.length;
+    return { sans, ply };
+  }
+
+  // 棋盤上是不是起始局面。棋子的 class 是「piece wp square-52」（第 5 直行、第 2 橫列）。
+  function atStartPosition() {
+    const els = [...(findBoard()?.querySelectorAll('.piece') || [])];
+    if (els.length !== 32) return false;
+    return els.every((el) => {
+      const code = [...el.classList].find((c) => PIECE_CODES.includes(c));
+      const sq = el.className.match(/\bsquare-([1-8])([1-8])\b/);
+      if (!code || !sq) return false;
+      const file = Number(sq[1]);
+      const type = { 1: 'rnbqkbnr'[file - 1], 2: 'p', 7: 'p', 8: 'rnbqkbnr'[file - 1] }[sq[2]];
+      return code === (Number(sq[2]) <= 2 ? 'w' : 'b') + type;
+    });
   }
 
   // 只算看得見的元素：chess.com 對局結束後常常只是把按鈕藏起來，元素還留在頁面上。
@@ -181,9 +197,11 @@
     panel.style.zoom = settings.panelScale;
     document.body.appendChild(panel);
     chrome.storage.local.get('panelPos').then(({ panelPos }) => {
-      if (!panelPos || !panel) return;
-      panel.style.left = `${Math.min(Math.max(0, panelPos.left), window.innerWidth - 80)}px`;
-      panel.style.top = `${Math.min(Math.max(0, panelPos.top), window.innerHeight - 40)}px`;
+      if (!panel || !Number.isFinite(panelPos?.left) || !Number.isFinite(panelPos?.top)) return;
+      // 存的是畫面上的座標；left/top 要換算成縮放前的
+      const z = Number(panel.style.zoom) || 1;
+      panel.style.left = `${Math.min(Math.max(0, panelPos.left), window.innerWidth - 80) / z}px`;
+      panel.style.top = `${Math.min(Math.max(0, panelPos.top), window.innerHeight - 40) / z}px`;
       panel.style.right = 'auto';
     });
 
@@ -204,6 +222,18 @@
     makeDraggable(panel, panel.querySelector('.crb-head'));
   }
 
+  // 改變縮放時，讓面板左上角留在畫面上同一個位置
+  function applyScale() {
+    const old = Number(panel.style.zoom) || 1;
+    const z = settings.panelScale;
+    if (old === z) return;
+    for (const k of ['left', 'top']) {
+      const v = parseFloat(panel.style[k]);
+      if (Number.isFinite(v)) panel.style[k] = `${(v * old) / z}px`;
+    }
+    panel.style.zoom = z;
+  }
+
   function makeDraggable(el, handle) {
     let sx, sy, ox, oy;
     handle.addEventListener('mousedown', (e) => {
@@ -212,7 +242,9 @@
       const z = Number(el.style.zoom) || 1;
       const r = el.getBoundingClientRect();
       sx = e.clientX; sy = e.clientY; ox = r.left / z; oy = r.top / z;
+      let moved = false;
       const move = (ev) => {
+        moved = true;
         el.style.left = `${ox + (ev.clientX - sx) / z}px`;
         el.style.top = `${oy + (ev.clientY - sy) / z}px`;
         el.style.right = 'auto';
@@ -220,6 +252,7 @@
       const up = () => {
         document.removeEventListener('mousemove', move);
         document.removeEventListener('mouseup', up);
+        if (!moved) return; // 只是點一下，沒有移動
         chrome.storage.local.set({ panelPos: { left: parseFloat(el.style.left) * z, top: parseFloat(el.style.top) * z } });
       };
       document.addEventListener('mousemove', move);
@@ -245,7 +278,7 @@
     if (!alive()) return;
     if (!settings.enabled || (mode !== 'analysis' && mode !== 'review')) return removePanel();
     if (!panel) buildPanel();
-    panel.style.zoom = settings.panelScale;
+    applyScale();
     panel.querySelector('.crb-best-toggle').checked = settings.showBestMove;
     renderReportButton();
 
@@ -383,10 +416,12 @@
     harvestPieces();
     if (!settings.enabled) return removePanel();
     const mode = pageMode();
-    const justEnded = mode === 'review' && lastMode === 'blocked';
-    lastMode = mode;
+    // 只有看過這盤「進行中」（有認輸等按鈕）才算剛結束；打開以前的對局不算
+    if (mode === 'blocked' && hasLiveControls()) liveSans = readMoves()?.sans || null;
     if (mode === 'review') {
       const all = readMoves();
+      const justEnded = !!liveSans?.length && !!all && liveSans.every((san, i) => all.sans[i] === san);
+      liveSans = null;
       if (all) prepareReview(all.sans);
       if (justEnded) {
         render(mode);
@@ -415,12 +450,17 @@
     lastKey = key;
     render(mode);
     setStatus('分析中…');
+    const slow = setTimeout(() => {
+      if (key === lastKey) setStatus('引擎很久沒有回應。如果一直沒有結果，請到 chrome://extensions 重新載入插件。', 'crb-warn');
+    }, 30000);
     let res;
     try {
       res = await chrome.runtime.sendMessage({ type: 'live', sans, depth: settings.liveDepth });
     } catch (e) {
       setStatus(chrome.runtime?.id ? '引擎連線失敗，請重新整理頁面' : '插件剛更新過，請重新整理這個頁面（F5）', 'crb-warn');
       return;
+    } finally {
+      clearTimeout(slow);
     }
     if (!res || res.stale || key !== lastKey) return;
     if (res.error) {
@@ -436,7 +476,7 @@
 
   // ---------- 賽後預先分析 ----------
 
-  let lastMode = null;
+  let liveSans = null; // 進行中的對局最後讀到的著法（只用來判斷是不是剛結束，不分析）
   let prep = null; // { key, sans, count, total, done }
 
   function renderReportButton() {
@@ -483,13 +523,21 @@
       url: location.href,
       date: new Date().toISOString(),
     };
-    await chrome.runtime.sendMessage({ type: 'open-report', game });
+    const res = await chrome.runtime.sendMessage({ type: 'open-report', game });
+    if (res?.error) setStatus(`無法開啟賽後復盤：${res.error}`, 'crb-warn');
   }
 
   let timer = null;
+  let waitingSince = 0;
+  // 頁面安靜 0.2 秒後更新；頁面一直在變動（時鐘、chess.com 自己的分析）時，最多等 1 秒也要更新
   const schedule = () => {
     clearTimeout(timer);
-    timer = setTimeout(update, 200);
+    waitingSince ||= Date.now();
+    const wait = Math.max(0, Math.min(200, waitingSince + 1000 - Date.now()));
+    timer = setTimeout(() => {
+      waitingSince = 0;
+      update();
+    }, wait);
   };
 
   chrome.storage.sync.get(DEFAULTS).then((s) => {
@@ -519,7 +567,7 @@
     if (area !== 'sync') return;
     for (const [k, v] of Object.entries(changes)) settings[k] = v.newValue;
     if (Object.keys(changes).every((k) => k === 'panelScale')) {
-      if (panel) panel.style.zoom = settings.panelScale;
+      if (panel) applyScale();
       return;
     }
     lastKey = '';

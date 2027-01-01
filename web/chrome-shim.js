@@ -88,10 +88,18 @@
     document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
   }
   let lastTouchEnd = 0;
+  let touchFrom = null;
+  document.addEventListener('touchstart', (e) => (touchFrom = e.touches[0]), { passive: true });
   document.addEventListener(
     'touchend',
     (e) => {
       const now = e.timeStamp;
+      // 手指有移動就是在捲動，不是點按：不補送 click，也不算進「連點」
+      const end = e.changedTouches[0];
+      if (touchFrom && Math.hypot(end.clientX - touchFrom.clientX, end.clientY - touchFrom.clientY) > 10) {
+        lastTouchEnd = 0;
+        return;
+      }
       const fast = now - lastTouchEnd < 400;
       lastTouchEnd = now;
       if (!fast || e.touches.length || e.changedTouches.length !== 1) return;

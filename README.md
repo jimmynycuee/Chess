@@ -61,6 +61,7 @@ src/
   background.js              建立 offscreen 文件、轉送訊息、開啟總結頁、快捷鍵
   offscreen.html / .js       常駐 Stockfish worker，負責即時分析（含快取）
   engine.js                  Stockfish UCI 包裝
+  storage.js                 對局紀錄儲存（只留最近 60 盤，空間不足時刪最舊的）
   analysis.js                勝率換算、準確率、著法分類（Lichess 公式）
   explain.js                 規則式白話解釋：為什麼錯、為什麼更好的著法比較好、練習提示
   insights.js                開局辨識、三階段表現、好棋、錯誤統計、對局故事、練習建議

@@ -59,9 +59,9 @@ export function formatScore(score) {
   return (v > 0 ? '+' : '') + v.toFixed(1);
 }
 
-// 把 SAN 序列回放成每一步的 FEN；遇到非法著法就截斷。
-export function replay(sans) {
-  const chess = new Chess();
+// 把 SAN 序列回放成每一步的 FEN（startFen：自訂局面的起點）；遇到非法著法就截斷。
+export function replay(sans, startFen) {
+  const chess = new Chess(startFen);
   const fens = [chess.fen()];
   const moves = [];
   for (const san of sans) {

@@ -3,6 +3,14 @@ export class Engine {
   constructor(url = chrome.runtime.getURL('vendor/stockfish.js')) {
     this.worker = new Worker(url);
     this.listeners = new Set();
+    this.failed = null; // 引擎載入失敗或中途壞掉時的錯誤
+    this.rejects = new Set();
+    this.worker.onerror = (e) => {
+      e.preventDefault?.();
+      this.failed = new Error(e.message || '引擎無法載入');
+      for (const reject of [...this.rejects]) reject(this.failed);
+      this.rejects.clear();
+    };
     this.worker.onmessage = (e) => {
       const line = typeof e.data === 'string' ? e.data : String(e.data);
       for (const fn of [...this.listeners]) fn(line);
@@ -10,6 +18,7 @@ export class Engine {
     this.queue = Promise.resolve();
     this.searching = false;
     this.ready = this.init();
+    this.ready.catch(() => {}); // 錯誤會在 analyse 時回報
   }
 
   send(cmd) {
@@ -17,10 +26,13 @@ export class Engine {
   }
 
   waitFor(prefix) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      if (this.failed) return reject(this.failed);
+      this.rejects.add(reject);
       const fn = (line) => {
         if (line.startsWith(prefix)) {
           this.listeners.delete(fn);
+          this.rejects.delete(reject);
           resolve(line);
         }
       };
