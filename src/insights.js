@@ -1,6 +1,6 @@
 // 賽後總結的進階分析：開局、三階段表現、好棋、錯誤統計、對局故事、練習建議。
-import { CLASSES, gameAccuracy, whiteWinPercent } from './analysis.js';
-import { isSacrifice, MISTAKE_TYPES } from './explain.js';
+import { CLASSES, gameAccuracy, whiteWinPercent } from './analysis.js?v=20270101b';
+import { isSacrifice, MISTAKE_TYPES } from './explain.js?v=20270101b';
 
 const BAD = ['inaccuracy', 'mistake', 'blunder'];
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -264,11 +264,11 @@ export function buildStory({ results, winW, evals, me, opening, result }) {
 
   if (opening?.name) {
     const nm = opening.zh ? `${opening.zh}（${opening.name}）` : opening.name;
-    const n = moveNo(opening.lastBookPly);
+    const inBook = moveNo(opening.lastBookPly);
     lines.push(
-      opening.lastBookPly <= 3
-        ? `這盤下的是${nm}，不過第 ${n + 1} 步就離開了常見的開局下法。`
-        : `這盤下的是${nm}，前 ${n} 步都還在常見的開局下法裡。`
+      opening.lastBookPly <= 3 && opening.lastBookPly < n
+        ? `這盤下的是${nm}，不過第 ${moveNo(opening.lastBookPly + 1)} 步就離開了常見的開局下法。`
+        : `這盤下的是${nm}，前 ${inBook} 步都還在常見的開局下法裡。`
     );
   }
 

@@ -1,5 +1,5 @@
 // 用規則把引擎結果翻成初學者看得懂的話：哪個子沒保護、捉雙、殺棋、子力得失。
-import { Chess } from '../vendor/chess.js';
+import { Chess } from '../vendor/chess.js?v=20270101b';
 
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 const NAME = { p: '兵', n: '騎士', b: '主教', r: '城堡', q: '皇后', k: '國王' };

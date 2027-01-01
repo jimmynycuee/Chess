@@ -1,4 +1,4 @@
-import { loadSettings } from './settings.js';
+import { loadSettings } from './settings.js?v=20270101b';
 
 const s = await loadSettings();
 for (const key of ['enabled', 'showBestMove', 'reviewBestMove', 'showArrow', 'autoOpenReport', 'soundOn']) {
