@@ -1,7 +1,7 @@
-import { Chess } from '../vendor/chess.js';
-import { Engine, analyseAll, poolSize } from './engine.js';
-import { loadSettings, preKey } from './settings.js';
-import { setWithRoom } from './storage.js';
+import { Chess } from '../vendor/chess.js?v=20270101b';
+import { Engine, analyseAll, poolSize } from './engine.js?v=20270101b';
+import { loadSettings, preKey } from './settings.js?v=20270101b';
+import { setWithRoom } from './storage.js?v=20270101b';
 import {
   replay,
   evaluateMove,
@@ -11,8 +11,8 @@ import {
   gameAccuracy,
   classifyMove,
   CLASSES,
-} from './analysis.js';
-import { explainMistake, explainBest } from './explain.js';
+} from './analysis.js?v=20270101b';
+import { explainMistake, explainBest } from './explain.js?v=20270101b';
 import {
   openingInfo,
   phaseOf,
@@ -22,8 +22,8 @@ import {
   mistakeStats,
   suggestions,
   buildStory,
-} from './insights.js';
-import { findGuide, GENERAL_PRINCIPLES } from './opening-guides.js';
+} from './insights.js?v=20270101b';
+import { findGuide, GENERAL_PRINCIPLES } from './opening-guides.js?v=20270101b';
 
 const COUNTED = ['best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'];
 const BAD = ['inaccuracy', 'mistake', 'blunder'];
@@ -233,7 +233,8 @@ async function quickEval(fen) {
   return res;
 }
 
-function showProgress(i, label) {
+function showProgress(count, label) {
+  const i = Math.min(count, fens.length - 1); // 局面比步數多一個（起始局面）
   $('.progress-text').textContent = `${label} ${i}/${fens.length - 1}（深度 ${settings.reportDepth}）`;
   $('.progress-bar').style.width = `${(i / (fens.length - 1 || 1)) * 100}%`;
 }

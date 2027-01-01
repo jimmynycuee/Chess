@@ -1,5 +1,5 @@
 // 手機網頁版首頁：從 chess.com 公開 API 抓最近的對局，選一盤後打開賽後復盤頁。
-import { Chess } from '../vendor/chess.js';
+import { Chess } from '../vendor/chess.js?v=20270101b';
 
 const $ = (sel) => document.querySelector(sel);
 const API = 'https://api.chess.com/pub/player';

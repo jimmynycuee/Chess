@@ -1,4 +1,4 @@
-import { Chess } from '../vendor/chess.js';
+import { Chess } from '../vendor/chess.js?v=20270101b';
 
 // Lichess 使用的評分 → 勝率換算（cp 以白方視角）。
 export function winPercentFromCp(cp) {
@@ -55,7 +55,7 @@ export function formatScore(score) {
     if (score.mate === 0) return '#';
     return (score.mate > 0 ? '+M' : '-M') + Math.abs(score.mate);
   }
-  const v = score.cp / 100;
+  const v = Math.round(score.cp / 10) / 10 || 0; // 先四捨五入，避免出現「-0.0」
   return (v > 0 ? '+' : '') + v.toFixed(1);
 }
 

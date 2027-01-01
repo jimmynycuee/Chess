@@ -69,6 +69,7 @@ src/
   report.html / .js / .css   賽後總結頁
   popup.html / .js           設定（深度、開關）
 pieces/                      棋子圖（papercut、spatial、cburnett，授權見 pieces/LICENSES.md）
+tools/bump-version.mjs       部署手機版前更新檔案版本號，避免手機混用新舊檔案
 tools/build-openings.mjs     由 lichess-org/chess-openings 產生 vendor/openings.json
 web/                         手機網頁版：對局列表（index.html、app.js）與 chrome API 相容層（chrome-shim.js）
 index.html                   GitHub Pages 首頁，轉到 web/

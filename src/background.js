@@ -1,5 +1,5 @@
-import { loadSettings } from './settings.js';
-import { gameKey, pruneGames, setWithRoom } from './storage.js';
+import { loadSettings } from './settings.js?v=20270101b';
+import { gameKey, pruneGames, setWithRoom } from './storage.js?v=20270101b';
 
 const OFFSCREEN_URL = 'src/offscreen.html';
 let creating = null;

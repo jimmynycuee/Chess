@@ -1,7 +1,7 @@
 // 常駐的 offscreen 文件：持有 Stockfish worker，替內容腳本分析目前局面。
-import { Engine, analyseAll, poolSize } from './engine.js';
-import { replay, evaluateMove, whiteWinPercent, formatScore, uciLineToSan } from './analysis.js';
-import { explainMistake, explainBest } from './explain.js';
+import { Engine, analyseAll, poolSize } from './engine.js?v=20270101b';
+import { replay, evaluateMove, whiteWinPercent, formatScore, uciLineToSan } from './analysis.js?v=20270101b';
+import { explainMistake, explainBest } from './explain.js?v=20270101b';
 
 let engine = new Engine();
 const cache = new Map();
