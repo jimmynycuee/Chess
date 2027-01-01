@@ -72,12 +72,25 @@ function renderGames(games) {
   }
 }
 
+// 從自訂局面開始的對局，PGN 會附上起始 FEN；一般對局回傳 null
+function customStart(pgn) {
+  const fen = pgn.match(/\[FEN "([^"]+)"\]/)?.[1];
+  return fen && fen.split(' ')[0] !== new Chess().fen().split(' ')[0] ? fen : null;
+}
+
 // 轉成復盤頁用的格式後打開；同一盤之前分析過就直接沿用
 async function openGame(g) {
   const key = `game:${gameId(g.url) || g.end_time}`;
   const existing = (await store.get(key))[key];
+  const custom = customStart(g.pgn);
+  if (custom?.split(' ')[1] === 'b') {
+    setStatus('這盤是從自訂局面開始、而且黑方先走，目前還不支援分析。', 'error');
+    scrollTo({ top: 0 });
+    return;
+  }
   let game = existing;
-  if (!game) {
+  // 以前把自訂局面當成一般開局存下來的紀錄，要重新分析
+  if (!game || (custom && !game.startFen)) {
     const chess = new Chess();
     chess.loadPgn(g.pgn);
     const result = g.white.result === 'win' ? '1-0' : g.black.result === 'win' ? '0-1' : '½-½';
@@ -87,6 +100,7 @@ async function openGame(g) {
       me: g.white.username.toLowerCase() === user.toLowerCase() ? 'w' : 'b',
       result,
       sans: chess.history(),
+      ...(custom ? { startFen: custom } : {}),
       url: g.url,
       date: new Date(g.end_time * 1000).toISOString(),
     };

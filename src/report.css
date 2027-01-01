@@ -556,3 +556,7 @@ html { background: var(--panel-2); }
 /* 連續點按鈕時不要被 iPhone 當成「雙擊放大」 */
 html, button, .board, .tabs, .controls { touch-action: manipulation; }
 .board { touch-action: none; }
+
+/* 引擎沒有回應時的說明 */
+.engine-stall { margin: 12px; padding: 10px 14px; border-radius: 8px; background: var(--panel); color: #f0b35a; }
+.engine-stall[hidden] { display: none; }

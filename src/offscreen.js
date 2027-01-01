@@ -3,7 +3,7 @@ import { Engine, analyseAll, poolSize } from './engine.js';
 import { replay, evaluateMove, whiteWinPercent, formatScore, uciLineToSan } from './analysis.js';
 import { explainMistake, explainBest } from './explain.js';
 
-const engine = new Engine();
+let engine = new Engine();
 const cache = new Map();
 const seqs = new Map(); // 每個分頁各自的最新請求編號，分頁之間不互相取消
 let searchingFor = null; // 引擎目前在替哪個分頁搜尋
@@ -30,6 +30,7 @@ async function analyseCached(fen, depth, isStale, client) {
 }
 
 async function live({ sans, depth, client }) {
+  if (engine.failed) engine = new Engine(); // 上次壞掉了就重開一個
   const token = (seqs.get(client) || 0) + 1;
   seqs.set(client, token);
   const isStale = () => token !== seqs.get(client);
@@ -86,6 +87,10 @@ async function prepare({ key, sans, depth, existing }) {
   if (preJob) preJob.cancelled = true;
   const job = { key, cancelled: false };
   preJob = job;
+  if (preEngines?.some((e) => e.failed)) {
+    preEngines.forEach((e) => e.worker.terminate());
+    preEngines = null;
+  }
   preEngines ||= Array.from({ length: poolSize() }, () => new Engine());
   const { fens } = replay(sans);
   const total = fens.length;
@@ -106,7 +111,7 @@ async function prepare({ key, sans, depth, existing }) {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.target !== 'offscreen') return;
   if (msg.type === 'prepare') {
-    prepare(msg);
+    prepare(msg).catch(() => (preJob = null)); // 失敗時復盤頁會自己分析
     sendResponse({ ok: true });
     return;
   }

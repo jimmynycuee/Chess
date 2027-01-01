@@ -127,6 +127,8 @@ export function explainMistake({ fenBefore, uci, after, mover }) {
   const played = uciMove(chess, uci);
   if (!played) return reasons;
   const fenAfter = chess.fen();
+  // 吃掉同等或更值錢的子：就算被吃回來也只是交換，不能說是「子沒保護好」
+  const evenTrade = !!played.captured && VAL[played.captured] >= VAL[played.piece];
 
   const mateAgainst = mateFor(after.score, opp(mover));
   if (mateAgainst) {
@@ -135,12 +137,12 @@ export function explainMistake({ fenBefore, uci, after, mover }) {
     return reasons;
   }
 
-  if (isHanging(chess, played.to)) {
+  if (!evenTrade && isHanging(chess, played.to)) {
     reasons.push(R('hang', `你把${NAME[played.piece]}走到 ${played.to}，那裡保護不夠，會被對手吃掉。`));
   } else {
     const before = new Chess(fenBefore);
     const wasHanging = new Set(hangingPieces(before, mover).map((p) => p.square));
-    const newly = hangingPieces(chess, mover).filter((p) => !wasHanging.has(p.square));
+    const newly = hangingPieces(chess, mover).filter((p) => p.square !== played.to && !wasHanging.has(p.square));
     if (newly.length) reasons.push(R('hang', `這步之後你的${list(newly.slice(0, 2))}變得沒有保護。`));
   }
 
@@ -152,7 +154,7 @@ export function explainMistake({ fenBefore, uci, after, mover }) {
       const targets = forkTargets(c2, m.to);
       if (targets.length >= 2) {
         reasons.push(R('fork', `對手可以走 ${m.san}，用${NAME[m.piece]}同時攻擊你的${list(targets.slice(0, 2))}（Fork）。`));
-      } else if (m.captured && !reasons.length) {
+      } else if (m.captured && !reasons.length && !(evenTrade && m.to === played.to)) {
         reasons.push(R('hang', `對手可以走 ${m.san} 吃掉你的${NAME[m.captured]}。`));
       } else if (!reasons.length) {
         const already = new Set(hangingPieces(new Chess(fenAfter), mover).map((p) => p.square));
@@ -163,7 +165,9 @@ export function explainMistake({ fenBefore, uci, after, mover }) {
   }
 
   if (!mateAgainst && after.pv?.length) {
-    const swing = materialSwing(fenAfter, after.pv, mover);
+    // 從走這步之前算起，把這步吃到的子也算進去
+    const gained = balance(chess, mover) - balance(new Chess(fenBefore), mover);
+    const swing = gained + materialSwing(fenAfter, after.pv, mover);
     if (swing <= -2 && reasons.length < 2) {
       reasons.push(R('material', `照最好的應對下去，你會少掉約 ${-swing} 分子力（${sanLine(fenAfter, after.pv)}）。`));
     }

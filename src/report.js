@@ -49,7 +49,7 @@ if (!stored) {
 
 const game = stored;
 const settings = await loadSettings();
-const { fens, moves } = replay(game.sans);
+const { fens, moves } = replay(game.sans, game.startFen);
 let me = game.me || 'w';
 let sel = moves.length;
 let flipped = me === 'b';
@@ -284,9 +284,25 @@ async function analyseGame() {
 
 const openingTable = await fetch(chrome.runtime.getURL('vendor/openings.json')).then((r) => r.json());
 const posKey = (fen) => fen.split(' ').slice(0, 4).join(' ');
-const opening = openingInfo(fens, openingTable);
+const opening = openingInfo(game.startFen ? [] : fens, openingTable); // 自訂局面沒有開局可查
 const guide = findGuide(opening);
-const evals = await analyseGame();
+// 引擎太久沒有進度時給個說明（不中斷，也許只是網路慢）；確定壞掉就直接說。
+const STALL_MS = 20000;
+$('#stall-reload').addEventListener('click', () => location.reload());
+const stall = { last: '', at: Date.now() };
+const stallTimer = setInterval(() => {
+  const text = $('.progress-text').textContent;
+  if (text !== stall.last) Object.assign(stall, { last: text, at: Date.now() });
+  $('#engine-stall').hidden = Date.now() - stall.at < STALL_MS;
+}, 1000);
+const evals = await analyseGame()
+  .catch((e) => {
+    $('.progress-text').textContent = `引擎無法啟動：${e.message || e}`;
+    $('#engine-stall').hidden = false;
+    throw e;
+  })
+  .finally(() => clearInterval(stallTimer));
+$('#engine-stall').hidden = true;
 const winW = evals.map((e) => whiteWinPercent(e.score));
 const results = moves.map((move, i) => {
   const ev = evaluateMove({ before: evals[i], after: evals[i + 1], move, ply: i + 1 });
@@ -955,6 +971,11 @@ async function exploreMove(m, uci) {
   render();
 }
 
+// 重新下／練習時，起點如果輪到對手，就保留對手的第一步（不然會卡在沒人能走的局面）
+function keptSteps(ex) {
+  return ex.kind !== 'free' && new Chess(ex.fens[0]).turn() !== ex.myColor ? 1 : 0;
+}
+
 // ◀：撤回一步（重新下／Opening 練習時，連同對手的回應一起撤回）。
 function undoExplore() {
   const ex = explore;
@@ -964,8 +985,7 @@ function undoExplore() {
     group.unshift({ step: ex.steps.pop(), fen: ex.fens.pop(), eval: ex.evals[ex.fens.length] });
     ex.evals.length = ex.fens.length;
   };
-  // 重新下／練習時，起點如果輪到對手，就保留對手的第一步（不然會卡在沒人能走的局面）
-  const keep = ex.kind !== 'free' && new Chess(ex.fens[0]).turn() !== ex.myColor ? 1 : 0;
+  const keep = keptSteps(ex);
   if (ex.kind === 'free') {
     if (ex.steps.length) popOne();
   } else {
@@ -1699,6 +1719,7 @@ function buildPgn() {
     ['White', game.white],
     ['Black', game.black],
     ['Result', result],
+    ...(game.startFen ? [['SetUp', '1'], ['FEN', game.startFen]] : []),
     ...(opening.eco ? [['ECO', opening.eco], ['Opening', opening.name]] : []),
   ];
   const head = tags.map(([k, v]) => `[${k} "${String(v).replace(/"/g, "'")}"]`).join('\n') + '\n\n';
@@ -1838,7 +1859,7 @@ function nav(dir) {
   if (explore) {
     if (dir === 'prev') undoExplore();
     if (dir === 'next') redoExplore();
-    if (dir === 'first') while (explore?.steps.length && !explore.busy) undoExplore();
+    if (dir === 'first') while (explore && !explore.busy && explore.steps.length > keptSteps(explore)) undoExplore();
     if (dir === 'last') while (explore?.redo.length && !explore.busy) redoExplore();
     return;
   }
@@ -1857,11 +1878,14 @@ $('#flip').addEventListener('click', () => {
 $('#best-toggle').checked = showBest;
 $('#best-toggle').addEventListener('change', (e) => {
   showBest = e.target.checked;
+  if (!e.target.matches(':focus-visible')) e.target.blur(); // 用滑鼠點的就放開焦點，空白鍵才會是播放
   chrome.storage.sync.set({ reviewBestMove: showBest });
   render();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.target.matches('input, select, textarea')) return;
+  // 焦點在勾選框時方向鍵照常換步，空白鍵留給勾選框自己用
+  if (e.target.matches('input:not([type=checkbox]), select, textarea')) return;
+  if (e.key === ' ' && e.target.matches('input')) return;
   if (e.key === 'ArrowLeft') nav('prev');
   if (e.key === 'ArrowRight') nav('next');
   if (e.key === 'Home') nav('first');
